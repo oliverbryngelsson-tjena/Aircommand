@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Combat Ace - War Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Stardos+Stencil:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        :root {
+            --military-yellow: #facc15;
+            --military-red: #ef4444;
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #020617;
+            color: #f8fafc;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        .font-stencil { font-family: 'Stardos Stencil', serif; }
+        
+        canvas#flightCanvas { 
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+        
+        #lobby {
+            position: absolute;
+            inset: 0;
+            z-index: 100;
+            background: linear-gradient(rgba(0,0,0,0.8), rgba(0,0,0,0.4)), url('https://images.unsplash.com/photo-1517976487492-5750f3195933?q=80&w=2070&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .military-panel {
+            background: rgba(15, 23, 42, 0.98);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-top: 3px solid var(--military-yellow);
+            backdrop-filter: blur(20px);
+        }
+        
+        .plane-card {
+            transition: all 0.2s ease;
+            cursor: pointer;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(30, 41, 59, 0.5);
+            width: 190px;
+        }
+        
+        .plane-card.selected {
+            border-color: var(--military-yellow);
+            background: rgba(250, 204, 21, 0.1);
+            transform: scale(1.05);
+        }
+        
+        .plane-card.locked {
+            filter: grayscale(1) opacity(0.4);
+            cursor: not-allowed;
+        }
+
+        .btn-military {
+            background: var(--military-red);
+            color: white;
+            padding: 0.8rem 3rem;
+            font-family: 'Stardos Stencil', serif;
+            font-size: 1.4rem;
+            text-transform: uppercase;
+            clip-path: polygon(10% 0, 100% 0, 90% 100%, 0% 100%);
+            cursor: pointer;
+        }
+
+        .hud-glass {
+            background: rgba(6, 78, 59, 0.3);
+            border: 1px solid rgba(52, 211, 153, 0.2);
+            backdrop-filter: blur(4px);
+            color: #34d399;
+        }
+
+        .damage-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 55;
+            box-shadow: inset 0 0 0px rgba(239, 68, 68, 0);
+            transition: box-shadow 0.1s;
+        }
+        .damage-overlay.active { box-shadow: inset 0 0 100px rgba(239, 68, 68, 0.5); }
+        
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body>
+    <div id="damage-overlay" class="damage-overlay"></div>
+    
+    <div id="lobby">
+        <div class="military-panel p-8 max-w-6xl w-full mx-4 rounded-sm">
+            <div class="flex justify-between items-end mb-6 border-b border-white/5 pb-4">
+                <div>
+                    <h1 class="text-5xl font-black italic tracking-tighter text-white font-stencil leading-none">AIR<span class="text-yellow-400">COMMAND</span></h1>
+                    <p class="text-yellow-400/60 mt-1 uppercase tracking-[0.4em] text-[10px] font-bold">Graphic Overhaul v7.0</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-[9px] text-white/30 uppercase font-bold">Personalbästa</p>
+                    <p id="highscore-display" class="text-3xl font-stencil text-white">0</p>
+                </div>
+            </div>
+            
+            <div id="plane-list" class="flex gap-4 mb-8 overflow-x-auto py-2 scrollbar-hide"></div>
+
+            <div class="flex justify-between items-center bg-black/40 p-6 border-l-4 border-yellow-400">
+                <div class="flex gap-12 text-[11px]">
+                    <div>
+                        <p class="text-white/30 uppercase font-bold">Pansar</p>
+                        <p id="stat-armor" class="text-xl font-stencil text-white">-</p>
+                    </div>
+                    <div>
+                        <p class="text-white/30 uppercase font-bold">Eldkraft</p>
+                        <p id="stat-fire" class="text-xl font-stencil text-white">-</p>
+                    </div>
+                    <div>
+                        <p class="text-white/30 uppercase font-bold">Typ</p>
+                        <p id="stat-type" class="text-xl font-stencil text-yellow-400">-</p>
+                    </div>
+                </div>
+                <button onclick="startGame()" class="btn-military hover:scale-105 transition-transform">
+                    Starta Uppdrag
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- UI -->
+    <div id="ui-layer" class="hidden absolute inset-0 z-50 pointer-events-none p-6 flex flex-col justify-between">
+        <div class="flex justify-between items-start">
+            <div class="hud-glass p-3 w-56 border-l-2 border-emerald-500">
+                <div class="flex justify-between text-[9px] mb-1 font-black uppercase">
+                    <span>Skrovstabilitet</span>
+                    <span id="health-text">100%</span>
+                </div>
+                <div class="w-full h-1.5 bg-black/30 rounded-full overflow-hidden">
+                    <div id="health-fill" class="h-full bg-emerald-500 w-full transition-all"></div>
+                </div>
+            </div>
+            
+            <div class="hud-glass px-8 py-2 border-b-2 border-yellow-400">
+                <p class="text-3xl font-stencil text-white tracking-widest" id="score-display">00000</p>
+            </div>
+
+            <div class="hud-glass p-3 text-right w-32 border-r-2 border-emerald-500">
+                <p class="text-[9px] text-emerald-400 font-bold uppercase">km/h</p>
+                <p class="text-2xl font-stencil text-white" id="speed-display">0</p>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="flightCanvas"></canvas>
+
+    <script>
+        // --- AUDIO ENGINE ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let engineOsc = null;
+        let engineGain = null;
+        let musicActive = false;
+
+        function initAudio() {
+            if (engineOsc) return;
+            // Engine humming
+            engineOsc = audioCtx.createOscillator();
+            engineGain = audioCtx.createGain();
+            engineOsc.type = 'sawtooth';
+            engineOsc.frequency.setValueAtTime(40, audioCtx.currentTime);
+            engineGain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+            engineOsc.connect(engineGain);
+            engineGain.connect(audioCtx.destination);
+            engineOsc.start();
+            
+            startMusic();
+        }
+
+        function startMusic() {
+            if (musicActive) return;
+            musicActive = true;
+            
+            const tempo = 0.15; // 100 BPM base step
+            let step = 0;
+
+            const synth = (time, freq, vol, type, duration = 0.2, decay = 0.2) => {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, time);
+                if (type === 'sine') { // Bass kick/perc
+                    osc.frequency.exponentialRampToValueAtTime(1, time + decay);
+                }
+                g.gain.setValueAtTime(vol, time);
+                g.gain.exponentialRampToValueAtTime(0.0001, time + decay);
+                osc.connect(g); g.connect(audioCtx.destination);
+                osc.start(time); osc.stop(time + duration);
+            };
+
+            const loop = () => {
+                if (!gameActive) { musicActive = false; return; }
+                const now = audioCtx.currentTime;
+                // Kick drum
+                if (step % 4 === 0) synth(now, 60, 0.2, 'sine', 0.3, 0.3);
+                // Snare/Clap
+                if (step % 4 === 2) synth(now, 100, 0.05, 'triangle', 0.1, 0.1);
+                // Bass
+                const bassNotes = [40, 40, 45, 40, 50, 40, 45, 42];
+                synth(now, bassNotes[step % 8], 0.1, 'sawtooth', 0.15, 0.15);
+                // Hi-hats
+                synth(now, 8000, 0.01, 'square', 0.05, 0.05);
+
+                step++;
+                setTimeout(loop, tempo * 1000);
+            };
+            loop();
+        }
+
+        function playShotSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(250, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(60, audioCtx.currentTime + 0.1);
+            g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        // --- GAME LOGIC ---
+        const canvas = document.getElementById('flightCanvas');
+        const ctx = canvas.getContext('2d');
+        const lobby = document.getElementById('lobby');
+        const ui = document.getElementById('ui-layer');
+        const damageOverlay = document.getElementById('damage-overlay');
+
+        const planeConfigs = [
+            { id: 0, name: "F-16 FALCON", colors: { main: "#94a3b8", dark: "#475569", detail: "#334155", accent: "#fbbf24" }, fireRate: 150, unlock: 0, armor: 100, type: 'Multirole' },
+            { id: 1, name: "MIG-29 FULCRUM", colors: { main: "#64748b", dark: "#334155", detail: "#1e293b", accent: "#ef4444" }, fireRate: 120, unlock: 5000, armor: 150, type: 'Interceptor' },
+            { id: 2, name: "EUROFIGHTER", colors: { main: "#cbd5e1", dark: "#64748b", detail: "#475569", accent: "#38bdf8" }, fireRate: 100, unlock: 15000, armor: 220, type: 'Delta' },
+            { id: 3, name: "A-10 WARTHOG", colors: { main: "#4d5b40", dark: "#2d3625", detail: "#1a2015", accent: "#22c55e" }, fireRate: 70, unlock: 30000, armor: 500, type: 'CAS' },
+            { id: 4, name: "F-35 LIGHTNING", colors: { main: "#334155", dark: "#1e293b", detail: "#020617", accent: "#ffffff" }, fireRate: 90, unlock: 60000, armor: 800, type: 'Stealth' }
+        ];
+
+        const enemyConfig = {
+            colors: { main: "#200505", dark: "#000000", detail: "#450a0a", accent: "#ef4444" },
+            type: 'Enemy'
+        };
+
+        let highscore = parseInt(localStorage.getItem('ace_highscore_v7')) || 0;
+        let selectedPlaneIndex = 0;
+        let gameActive = false;
+        
+        let plane = { 
+            y: 0, targetY: 0, health: 100, maxHealth: 100, score: 0, lastShot: 0,
+            boost: 100, isBoosting: false, speedMult: 1, shake: 0
+        };
+
+        let keys = {}, clouds = [], particles = [], bullets = [], enemies = [];
+
+        function drawPlane(pCtx, x, y, config, scale, isEnemy = false, isBoosting = false) {
+            pCtx.save();
+            pCtx.translate(x, y);
+            if (isEnemy) {
+                pCtx.scale(-scale, scale);
+            } else {
+                pCtx.scale(scale, scale);
+                // Mild banking effect
+                pCtx.rotate(Math.max(-0.25, Math.min(0.25, (plane.targetY - plane.y) * 0.03)));
+            }
+
+            const c = config.colors;
+            
+            // SKUGGA för djup
+            pCtx.shadowBlur = 15;
+            pCtx.shadowColor = 'rgba(0,0,0,0.5)';
+
+            // --- AFTERBURNER ---
+            const fl = isBoosting ? 150 : (isEnemy ? 70 : 80);
+            const g = pCtx.createRadialGradient(-85, 0, 0, -85, 0, fl);
+            g.addColorStop(0, '#fff');
+            g.addColorStop(0.2, isEnemy ? '#ef4444' : (isBoosting ? '#3b82f6' : '#fbbf24'));
+            g.addColorStop(0.5, isEnemy ? 'rgba(239, 68, 68, 0.4)' : (isBoosting ? 'rgba(59, 130, 246, 0.4)' : 'rgba(251, 191, 36, 0.4)'));
+            g.addColorStop(1, 'transparent');
+            pCtx.fillStyle = g;
+            pCtx.beginPath(); 
+            // Dual exhaust for some planes
+            if (config.id === 1 || config.id === 2 || config.id === 3) { // MiG, Eurofighter, A-10
+                pCtx.ellipse(-90, 10, fl + Math.random()*15, fl/5, 0, 0, Math.PI*2); 
+                pCtx.ellipse(-90, -10, fl + Math.random()*15, fl/5, 0, 0, Math.PI*2); 
+            } else {
+                pCtx.ellipse(-90, 0, fl + Math.random()*20, fl/3.5, 0, 0, Math.PI*2);
+            }
+            pCtx.fill();
+            pCtx.shadowBlur = 0; // Reset shadow for crisp lines later
+
+            // --- VINGAR (Undre Lager) ---
+            pCtx.fillStyle = c.dark;
+            pCtx.beginPath();
+            
+            if (isEnemy) {
+                // Su-47 style (Forward swept)
+                pCtx.moveTo(20, 0); pCtx.lineTo(-40, 95); pCtx.lineTo(-80, 85); pCtx.lineTo(-40, 0);
+                pCtx.moveTo(20, 0); pCtx.lineTo(-40, -95); pCtx.lineTo(-80, -85); pCtx.lineTo(-40, 0);
+            } 
+            else if (config.id === 0) { // F-16: Clipped Delta
+                pCtx.moveTo(30, 5); pCtx.lineTo(-30, 85); pCtx.lineTo(-20, 85); pCtx.lineTo(-50, 0);
+                pCtx.moveTo(30, -5); pCtx.lineTo(-30, -85); pCtx.lineTo(-20, -85); pCtx.lineTo(-50, 0);
+            }
+            else if (config.id === 2) { // Eurofighter: Delta
+                pCtx.moveTo(20, 0); pCtx.lineTo(-60, 95); pCtx.lineTo(-80, 0);
+                pCtx.moveTo(20, 0); pCtx.lineTo(-60, -95); pCtx.lineTo(-80, 0);
+            }
+            else if (config.id === 3) { // A-10: Straight
+                pCtx.moveTo(10, 0); pCtx.lineTo(0, 100); pCtx.lineTo(50, 100); pCtx.lineTo(60, 0);
+                pCtx.moveTo(10, 0); pCtx.lineTo(0, -100); pCtx.lineTo(50, -100); pCtx.lineTo(60, 0);
+            }
+            else { // Standard Swept (MiG, F-35)
+                pCtx.moveTo(30, 0); pCtx.lineTo(-50, 90); pCtx.lineTo(-20, 90); pCtx.lineTo(40, 0);
+                pCtx.moveTo(30, 0); pCtx.lineTo(-50, -90); pCtx.lineTo(-20, -90); pCtx.lineTo(40, 0);
+            }
+            pCtx.fill();
+
+            // --- KROPP (Gradient) ---
+            const bodyGrad = pCtx.createLinearGradient(0, -20, 0, 20);
+            bodyGrad.addColorStop(0, c.detail); 
+            bodyGrad.addColorStop(0.3, c.main); 
+            bodyGrad.addColorStop(0.5, isEnemy ? '#330000' : '#e2e8f0'); // Highlight
+            bodyGrad.addColorStop(0.7, c.main); 
+            bodyGrad.addColorStop(1, c.detail); 
+            pCtx.fillStyle = bodyGrad;
+
+            pCtx.beginPath();
+            if (config.id === 3) { // A-10 Thicc Body
+                pCtx.moveTo(-100, -15); pCtx.lineTo(110, -15); pCtx.lineTo(130, 0); pCtx.lineTo(110, 15); pCtx.lineTo(-100, 15);
+            } else {
+                pCtx.moveTo(-110, 0);
+                pCtx.bezierCurveTo(-90, -25, 60, -25, 150, 0); // Top curve
+                pCtx.bezierCurveTo(60, 25, -90, 25, -110, 0); // Bottom curve
+            }
+            pCtx.fill();
+
+            // --- CAMO / MÖNSTER ---
+            if (config.id === 3) { // A-10 Jungle Camo
+                pCtx.fillStyle = 'rgba(30, 50, 30, 0.4)';
+                pCtx.beginPath(); pCtx.moveTo(-20, -15); pCtx.lineTo(40, -5); pCtx.lineTo(20, 15); pCtx.fill();
+                pCtx.beginPath(); pCtx.moveTo(60, -10); pCtx.lineTo(90, 5); pCtx.lineTo(70, 15); pCtx.fill();
+            }
+            if (isEnemy) { // Red Tech Patterns
+                pCtx.strokeStyle = '#7f1d1d';
+                pCtx.lineWidth = 2;
+                pCtx.beginPath(); pCtx.moveTo(-40, -10); pCtx.lineTo(20, -10); pCtx.stroke();
+                pCtx.beginPath(); pCtx.moveTo(-40, 10); pCtx.lineTo(20, 10); pCtx.stroke();
+            }
+
+            // --- DETALJER (Canards, Stabilizers) ---
+            pCtx.fillStyle = c.detail;
+            if (config.id === 2) { // Eurofighter Canards (Front)
+                pCtx.beginPath(); pCtx.moveTo(90, 0); pCtx.lineTo(70, 35); pCtx.lineTo(100, 0); pCtx.fill();
+                pCtx.beginPath(); pCtx.moveTo(90, 0); pCtx.lineTo(70, -35); pCtx.lineTo(100, 0); pCtx.fill();
+            }
+            // Tail Fins
+            pCtx.beginPath();
+            if (config.id === 1 || config.id === 3 || config.id === 4 || isEnemy) { // Dual Tails
+                pCtx.moveTo(-90, 0); pCtx.lineTo(-120, 35); pCtx.lineTo(-100, 0); 
+                pCtx.moveTo(-90, 0); pCtx.lineTo(-120, -35); pCtx.lineTo(-100, 0);
+            } else { // Single Tail (F-16, Eurofighter)
+                pCtx.moveTo(-80, 0); pCtx.lineTo(-120, 0); pCtx.lineTo(-110, -45); 
+            }
+            pCtx.fill();
+
+            // A-10 Engines on back
+            if (config.id === 3) {
+                pCtx.fillStyle = '#2d3625';
+                pCtx.beginPath(); pCtx.rect(-80, -25, 40, 12); pCtx.fill();
+                pCtx.beginPath(); pCtx.rect(-80, 13, 40, 12); pCtx.fill();
+            }
+
+            // --- COCKPIT ---
+            const glassGrad = pCtx.createLinearGradient(60, -10, 100, 10);
+            glassGrad.addColorStop(0, isEnemy ? '#7f1d1d' : '#bae6fd');
+            glassGrad.addColorStop(0.5, isEnemy ? '#ef4444' : '#0ea5e9'); // Glint
+            glassGrad.addColorStop(1, isEnemy ? '#450a0a' : '#0369a1');
+            pCtx.fillStyle = glassGrad;
+            
+            pCtx.beginPath();
+            // F-16 bubble canopy vs others
+            if (config.id === 0) {
+                pCtx.ellipse(85, 0, 35, 14, 0, 0, Math.PI*2);
+            } else {
+                pCtx.ellipse(90, 0, 30, 9, 0, 0, Math.PI*2);
+            }
+            pCtx.fill();
+            
+            // Cockpit Shine
+            pCtx.fillStyle = 'rgba(255,255,255,0.4)';
+            pCtx.beginPath(); pCtx.ellipse(95, -4, 12, 4, -0.3, 0, Math.PI*2); pCtx.fill();
+
+            // --- PANEL LINES ---
+            pCtx.strokeStyle = 'rgba(0,0,0,0.15)';
+            pCtx.lineWidth = 1;
+            pCtx.beginPath();
+            pCtx.moveTo(40, -10); pCtx.lineTo(40, 10); // Nose cone
+            pCtx.moveTo(-20, -15); pCtx.lineTo(-20, 15); // Mid section
+            pCtx.stroke();
+
+            pCtx.restore();
+        }
+
+        function renderPreview(i) {
+            const pc = document.getElementById(`preview-canvas-${i}`);
+            if(!pc) return;
+            const pCtx = pc.getContext('2d');
+            pc.width = 250; pc.height = 140;
+            // Clear needed for transparent canvas
+            pCtx.clearRect(0,0, pc.width, pc.height);
+            drawPlane(pCtx, 125, 70, planeConfigs[i], 0.7);
+        }
+
+        function buildLobby() {
+            const list = document.getElementById('plane-list');
+            list.innerHTML = '';
+            planeConfigs.forEach((p, i) => {
+                const isLocked = highscore < p.unlock;
+                const card = document.createElement('div');
+                card.className = `plane-card p-4 rounded-sm flex-shrink-0 ${selectedPlaneIndex === i ? 'selected' : ''} ${isLocked ? 'locked' : ''}`;
+                card.onclick = () => { if(!isLocked) { selectedPlaneIndex = i; buildLobby(); } };
+                card.innerHTML = `
+                    <div class="h-28 flex items-center justify-center mb-3 bg-black/40 relative rounded-sm overflow-hidden">
+                        <canvas id="preview-canvas-${i}" class="scale-[0.8]"></canvas>
+                        ${isLocked ? `<div class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-[10px] font-bold text-red-500 uppercase font-stencil"><span>CLASSIFIED</span><span>${p.unlock/1000}K PTS</span></div>` : ''}
+                    </div>
+                    <h3 class="font-bold text-[11px] font-stencil text-white uppercase tracking-widest text-center">${p.name}</h3>
+                `;
+                list.appendChild(card);
+                renderPreview(i);
+            });
+            const sel = planeConfigs[selectedPlaneIndex];
+            document.getElementById('highscore-display').innerText = highscore.toLocaleString();
+            document.getElementById('stat-armor').innerText = sel.armor + " HP";
+            document.getElementById('stat-fire').innerText = (1000/sel.fireRate).toFixed(1) + "/s";
+            document.getElementById('stat-type').innerText = sel.type;
+        }
+
+        function startGame() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            initAudio();
+            const config = planeConfigs[selectedPlaneIndex];
+            lobby.style.display = 'none';
+            ui.classList.remove('hidden');
+            gameActive = true;
+            plane.health = config.armor;
+            plane.maxHealth = config.armor;
+            plane.score = 0;
+            plane.y = canvas.height/2; plane.targetY = canvas.height/2;
+            enemies = []; bullets = []; particles = [];
+            clouds = Array.from({length: 15}, () => ({ 
+                x: Math.random()*canvas.width, y: Math.random()*canvas.height, 
+                w: 250+Math.random()*450, h: 60+Math.random()*160, sp: 1.5+Math.random()*2, op: 0.1
+            }));
+            requestAnimationFrame(gameLoop);
+        }
+
+        function update() {
+            if (!gameActive) return;
+            const config = planeConfigs[selectedPlaneIndex];
+
+            if (engineOsc) {
+                const targetFreq = plane.isBoosting ? 80 : 40;
+                engineOsc.frequency.setTargetAtTime(targetFreq, audioCtx.currentTime, 0.1);
+            }
+
+            if (keys['shift'] && plane.boost > 5) {
+                plane.isBoosting = true; plane.boost -= 2; plane.speedMult = 3.5; plane.shake = 1;
+            } else {
+                plane.isBoosting = false; plane.speedMult = 1; if (plane.boost < 100) plane.boost += 0.5;
+            }
+
+            if (keys['arrowup'] || keys['w']) plane.targetY -= 14;
+            if (keys['arrowdown'] || keys['s']) plane.targetY += 14;
+            plane.y += (plane.targetY - plane.y) * 0.12;
+            plane.shake *= 0.9;
+
+            const now = Date.now();
+            if ((keys[' '] || keys['e']) && now - plane.lastShot > config.fireRate) {
+                const bY = plane.y + (config.id === 3 ? 15 : 0); // Offset for A-10 gun
+                bullets.push({ x: canvas.width*0.15 + 80, y: bY, vx: 50, color: '#facc15', enemy: false, size: 28 });
+                plane.lastShot = now;
+                playShotSound();
+            }
+
+            if (Math.random() < 0.045) {
+                enemies.push({ x: canvas.width + 150, y: Math.random()*canvas.height, sp: 8+Math.random()*8, lastShot: 0 });
+            }
+
+            enemies.forEach((en, i) => {
+                en.x -= en.sp * (plane.isBoosting ? 0.6 : 1.2);
+                if (now - en.lastShot > 1800 && en.x > canvas.width*0.4) {
+                    bullets.push({ x: en.x - 60, y: en.y, vx: -22, color: '#ef4444', enemy: true, size: 20 });
+                    en.lastShot = now;
+                }
+                if (en.x < -150) enemies.splice(i, 1);
+            });
+
+            bullets.forEach((b, i) => {
+                b.x += b.vx;
+                if (b.x > canvas.width + 100 || b.x < -100) bullets.splice(i, 1);
+                if (b.enemy) {
+                    if (Math.hypot(b.x - canvas.width*0.15, b.y - plane.y) < 50) {
+                        bullets.splice(i, 1); plane.health -= 18;
+                        damageOverlay.classList.add('active'); setTimeout(() => damageOverlay.classList.remove('active'), 80);
+                        if (plane.health <= 0) endGame();
+                    }
+                } else {
+                    enemies.forEach((en, ei) => {
+                        if (Math.hypot(b.x - en.x, b.y - en.y) < 70) {
+                            enemies.splice(ei, 1); bullets.splice(i, 1); plane.score += 1500;
+                            for(let j=0; j<20; j++) particles.push({x: en.x, y: en.y, vx: (Math.random()-0.5)*25, vy: (Math.random()-0.5)*25, life: 1, color: '#ef4444', size: 4});
+                        }
+                    });
+                }
+            });
+
+            clouds.forEach(c => { c.x -= c.sp * plane.speedMult * 1.5; if(c.x < -c.w) c.x = canvas.width + 150; });
+            
+            document.getElementById('health-fill').style.width = (plane.health / plane.maxHealth * 100) + '%';
+            document.getElementById('health-text').innerText = Math.max(0, Math.round(plane.health / plane.maxHealth * 100)) + "%";
+            document.getElementById('score-display').innerText = plane.score.toString().padStart(5, '0');
+            document.getElementById('speed-display').innerText = Math.round(1020 * plane.speedMult + (Math.random()*15));
+        }
+
+        function draw() {
+            ctx.fillStyle = '#020617'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate((Math.random()-0.5)*plane.shake, (Math.random()-0.5)*plane.shake);
+
+            clouds.forEach(c => { ctx.fillStyle = `rgba(255,255,255,${c.op})`; ctx.beginPath(); ctx.ellipse(c.x, c.y, c.w/2, c.h/2, 0, 0, Math.PI*2); ctx.fill(); });
+
+            particles.forEach((p, i) => {
+                ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+                p.x += p.vx; p.y += p.vy; p.life -= 0.03; if (p.life <= 0) particles.splice(i, 1);
+            });
+            ctx.globalAlpha = 1;
+
+            bullets.forEach(b => {
+                ctx.shadowBlur = 12; ctx.shadowColor = b.color; ctx.fillStyle = b.color;
+                ctx.beginPath(); ctx.roundRect(b.x - b.size/2, b.y - 3, b.size, 6, 3); ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+
+            enemies.forEach(en => drawPlane(ctx, en.x, en.y, enemyConfig, 0.5, true));
+            drawPlane(ctx, canvas.width*0.15, plane.y, planeConfigs[selectedPlaneIndex], 0.7, false, plane.isBoosting);
+            
+            ctx.restore();
+        }
+
+        function endGame() {
+            gameActive = false;
+            if (plane.score > highscore) { highscore = plane.score; localStorage.setItem('ace_highscore_v7', highscore); }
+            setTimeout(() => { lobby.style.display = 'flex'; ui.classList.add('hidden'); buildLobby(); }, 1200);
+        }
+
+        function gameLoop() { if (gameActive) { update(); draw(); requestAnimationFrame(gameLoop); } }
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; ctx.fillStyle = '#020617'; ctx.fillRect(0,0,canvas.width, canvas.height); }
+        window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+        window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+        window.addEventListener('resize', resize);
+        resize(); buildLobby();
+    </script>
+</body>
+</html>
